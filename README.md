@@ -2,6 +2,8 @@
 
 Fit a linear model by hand, starting with one coefficient and adding another each level.
 
+![Adjusting coefficients and the intercept moves blue predictions toward green targets. Reaching R² ≥ 0.95 unlocks the next level.](docs/gameplay.gif)
+
 ## Getting started
 
 You'll need [uv](https://docs.astral.sh/uv/) and Python 3.13 or newer.
