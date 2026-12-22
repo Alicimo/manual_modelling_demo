@@ -15,10 +15,8 @@ if "level" not in st.session_state:
     st.session_state.num_data_points = 20
     st.session_state.r2_threshold = 0.95
     st.session_state.true_coefficients = []
-    st.session_state.user_coefficients = []
     st.session_state.data_X = []
     st.session_state.data_y = []
-    st.session_state.show_success = False
     st.session_state.init_level = True
 
 
@@ -61,12 +59,20 @@ def generate_data(true_coefficients, num_data_points):
 
 
 def calculate_r2(y_true, y_pred):
-    """Calculate R² score"""
+    """Calculate R², which can be arbitrarily negative for poor predictions."""
     mean_y = np.mean(y_true)
     ss_tot = np.sum((y_true - mean_y) ** 2)
     ss_res = np.sum((y_true - y_pred) ** 2)
-    r2 = 1 - (ss_res / ss_tot) if ss_tot != 0 else 0
-    return max(-1, r2)  # R² can be negative for very bad fits
+    return 1 - (ss_res / ss_tot) if ss_tot != 0 else 0
+
+
+def format_r2(score, threshold):
+    """Show extra precision when rounding would make a miss look like a win."""
+    for precision in (3, 6):
+        label = f"{score:.{precision}f}"
+        if (float(label) >= threshold) == (score >= threshold):
+            return label
+    return str(float(score))
 
 
 def make_predictions(X, coefficients):
@@ -74,10 +80,9 @@ def make_predictions(X, coefficients):
     return X @ coefficients[:-1] + coefficients[-1]
 
 
-def create_plot(X, y_true, user_coefficients):
+def create_plot(y_true, y_pred):
     """Create interactive plot using Plotly"""
-    y_pred = make_predictions(X, user_coefficients)
-    x_values = np.arange(len(X))
+    x_values = np.arange(len(y_true))
 
     # Create figure
     fig = go.Figure()
@@ -89,11 +94,11 @@ def create_plot(X, y_true, user_coefficients):
             y=y_true,
             mode="markers",
             name="True Data",
-            marker=dict(
-                size=10,
-                color="rgba(86, 171, 47, 0.8)",
-                line=dict(width=1, color="white"),
-            ),
+            marker={
+                "size": 10,
+                "color": "rgba(86, 171, 47, 0.8)",
+                "line": {"width": 1, "color": "white"},
+            },
         )
     )
 
@@ -104,11 +109,11 @@ def create_plot(X, y_true, user_coefficients):
             y=y_pred,
             mode="markers",
             name="Predictions",
-            marker=dict(
-                size=8,
-                color="rgba(102, 126, 234, 0.6)",
-                line=dict(width=1, color="white"),
-            ),
+            marker={
+                "size": 8,
+                "color": "rgba(102, 126, 234, 0.6)",
+                "line": {"width": 1, "color": "white"},
+            },
         )
     )
 
@@ -125,7 +130,7 @@ def create_plot(X, y_true, user_coefficients):
             y=error_y,
             mode="lines",
             name="Error Lines",
-            line=dict(color="rgba(255, 0, 0, 0.3)", width=2),
+            line={"color": "rgba(255, 0, 0, 0.3)", "width": 2},
             showlegend=False,
         )
     )
@@ -139,7 +144,7 @@ def create_plot(X, y_true, user_coefficients):
         showlegend=True,
         hovermode="closest",
         template="plotly_white",
-        legend=dict(yanchor="top", y=0.99, xanchor="right", x=0.99),
+        legend={"yanchor": "top", "y": 0.99, "xanchor": "right", "x": 0.99},
     )
 
     return fig
@@ -150,22 +155,12 @@ if st.session_state.init_level:
     st.session_state.true_coefficients = generate_coefficients(
         st.session_state.num_coefficients
     )
-    st.session_state.user_coefficients = [
-        0.0 for _ in range(st.session_state.num_coefficients + 1)
-    ]
     st.session_state.data_X, st.session_state.data_y = generate_data(
         st.session_state.true_coefficients,
         st.session_state.num_data_points,
     )
 
-    # Calculate initial R² with random coefficients
-    y_pred = make_predictions(
-        st.session_state.data_X, st.session_state.user_coefficients
-    )
-    st.session_state.current_r2 = calculate_r2(st.session_state.data_y, y_pred)
-
     st.session_state.init_level = False
-    st.session_state.show_success = False
 
 # Main UI
 st.title("🎯 Linear Model Coefficient Challenge")
@@ -177,98 +172,72 @@ col1, col2 = st.columns(2)
 with col1:
     st.metric("Level", st.session_state.level)
 
-# Calculate R² for display (will be recalculated if coefficients change)
-if hasattr(st.session_state, "current_r2"):
-    current_r2 = st.session_state.current_r2
-else:
-    y_pred = make_predictions(
-        st.session_state.data_X, st.session_state.user_coefficients
-    )
-    current_r2 = calculate_r2(st.session_state.data_y, y_pred)
-    st.session_state.current_r2 = current_r2
-
-with col2:
-    st.metric("R² Score", f"{current_r2:.3f}")
-
-st.info("🎯 **Goal:** Achieve R² ≥ 0.95 to advance to the next level")
-
-# Display equation
-equation_parts = []
-for i in range(st.session_state.num_coefficients):
-    coef_val = st.session_state.user_coefficients[i]
-    sign = "+" if i > 0 and coef_val >= 0 else ""
-    equation_parts.append(f"{sign}{coef_val:.2f}x_{i + 1}")
-intercept = st.session_state.user_coefficients[-1]
-sign = "+" if intercept >= 0 else ""
-equation_parts.append(f"{sign}{intercept:.2f}")
-
-equation = "y = " + "".join(equation_parts)
-st.markdown(f"### Model: `{equation}`")
+threshold = st.session_state.r2_threshold
+st.info(f"🎯 **Goal:** Achieve R² ≥ {threshold} to advance to the next level")
+equation_display = st.empty()
 
 # Create two columns for plot and controls
 plot_col, control_col = st.columns([2, 1])
 
-with plot_col:
-    fig = create_plot(
-        st.session_state.data_X,
-        st.session_state.data_y,
-        st.session_state.user_coefficients,
-    )
-    st.plotly_chart(fig, use_container_width=True)
-
 with control_col:
     st.markdown("### Adjust Coefficients")
 
-    # Create number inputs for coefficients
-    new_coefficients = []
+    # Each level gets fresh widget keys, so its inputs start at zero.
+    coefficients = []
     for i in range(st.session_state.num_coefficients):
         value = st.number_input(
             f"Coefficient a_{i + 1} (x_{i + 1})",
             min_value=-5.0,
             max_value=5.0,
-            value=float(st.session_state.user_coefficients[i]),
+            value=0.0,
             step=0.1,
             format="%.3f",
             key=f"coef_{i}_{st.session_state.level}",
         )
-        new_coefficients.append(value)
+        coefficients.append(value)
 
     # Intercept number input
     intercept = st.number_input(
         "Intercept b",
         min_value=-3.0,
         max_value=3.0,
-        value=float(st.session_state.user_coefficients[-1]),
+        value=0.0,
         step=0.1,
         format="%.3f",
         key=f"intercept_{st.session_state.level}",
     )
-    new_coefficients.append(intercept)
+    coefficients.append(intercept)
 
-    # Update coefficients and force rerun if changed
-    if st.session_state.user_coefficients != new_coefficients:
-        st.session_state.user_coefficients = new_coefficients
+# Score and plot the same predictions from the current inputs.
+y_pred = make_predictions(st.session_state.data_X, coefficients)
+st.session_state.current_r2 = calculate_r2(st.session_state.data_y, y_pred)
+col2.metric("R² Score", format_r2(st.session_state.current_r2, threshold))
 
-        # Recalculate R² with new coefficients
-        y_pred = make_predictions(
-            st.session_state.data_X, st.session_state.user_coefficients
-        )
-        st.session_state.current_r2 = calculate_r2(st.session_state.data_y, y_pred)
+equation_parts = []
+for i, coef_val in enumerate(coefficients[:-1]):
+    sign = "+" if i > 0 and coef_val >= 0 else ""
+    equation_parts.append(f"{sign}{coef_val:.3f}x_{i + 1}")
+equation_parts.append(f"{intercept:+.3f}")
+equation = "y = " + "".join(equation_parts)
+equation_display.markdown(f"### Model: `{equation}`")
 
-        # Check for level completion with new R²
-        if (
-            st.session_state.current_r2 >= st.session_state.r2_threshold
-            and not st.session_state.show_success
-        ):
-            st.session_state.show_success = True
+with plot_col:
+    fig = create_plot(st.session_state.data_y, y_pred)
+    st.plotly_chart(fig, width="stretch")
 
-        st.rerun()
+
+def level_complete():
+    return st.session_state.current_r2 >= st.session_state.r2_threshold
 
 
 # Show success dialog if applicable
 @st.dialog("🎉 Level Complete!")
 def success_dialog():
-    st.write("**Excellent! You've achieved R² ≥ 0.95!**")
+    # Dialog interactions rerun independently of the rest of the app.
+    if not level_complete():
+        st.rerun()
+
+    st.write(f"**Excellent! You've achieved R² ≥ {threshold}!**")
     st.write(
         f"You successfully found the coefficients for level {st.session_state.level}."
     )
@@ -277,25 +246,24 @@ def success_dialog():
         st.session_state.level += 1
         st.session_state.num_coefficients += 1
         st.session_state.init_level = True
-        st.session_state.show_success = False
         st.rerun()
 
 
-if st.session_state.show_success:
+if level_complete():
     st.balloons()  # Celebration effect
     success_dialog()
 
 
 # Footer with instructions
 st.markdown("---")
-st.markdown("""
+st.markdown(f"""
 ### 📖 How to Play:
 1. **Adjust the number inputs** to change the coefficient values
 2. **Watch the plot update** in real-time as you modify the coefficients
 3. **Green dots** represent the true data points
 4. **Blue dots** show your model's predictions
 5. **Red lines** indicate the error between true and predicted values
-6. **Achieve R² ≥ 0.95** to progress to the next level with more coefficients!
+6. **Achieve R² ≥ {threshold}** to progress to the next level with more coefficients!
 
 This challenge demonstrates why manual coefficient tuning becomes increasingly difficult as the number of parameters grows,
 highlighting the importance of optimization algorithms like gradient descent in machine learning.
