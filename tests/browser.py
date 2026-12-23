@@ -64,11 +64,18 @@ def play(page, url):
         expect(field).to_have_value("0.000")
     expect(page.get_by_role("dialog")).to_have_count(0)
 
-    # Reload without interception and check the actual app starts a fresh game.
+    # Check a fresh game on a small phone before any tap can auto-scroll the page.
+    page.set_viewport_size({"width": 375, "height": 548})
     page.reload()
     expect(predictions).to_have_count(20, timeout=120_000)
     expect(level).to_have_text("1")
     expect(fields).to_have_count(2)
+    for field in fields.all():
+        expect(field).to_be_in_viewport(ratio=1)
+    increment = page.get_by_role("button", name="Increment", exact=True).first
+    expect(increment).to_be_in_viewport(ratio=1)
+    increment.tap()
+    expect(page.get_by_text("y = 0.100x_1+0.000")).to_be_visible()
     expect(page.get_by_test_id("stException")).to_have_count(0)
     assert not sockets, sockets
     assert not errors, errors
@@ -83,7 +90,7 @@ if __name__ == "__main__":
         Thread(target=server.serve_forever, daemon=True).start()
         browser = pw.chromium.launch()
         play(
-            browser.new_page(),
+            browser.new_page(has_touch=True),
             f"http://127.0.0.1:{server.server_port}/manual_modelling_demo/",
         )
         browser.close()

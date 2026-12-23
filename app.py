@@ -162,26 +162,42 @@ if st.session_state.init_level:
 
     st.session_state.init_level = False
 
-# Main UI
+# Streamlit stacks columns at 640px. Keep the controls above the plot on phones.
+st.html("""
+<style>
+@media (max-width: 640px) {
+    [data-testid="stMainBlockContainer"] { padding-top: 4rem; }
+    [data-testid="stMain"] h1 {
+        font-size: 1.6rem;
+        line-height: 1.2;
+        padding-block: 0 0.6rem;
+        text-wrap: balance;
+    }
+    .st-key-game [data-testid="stColumn"]:last-child { order: -1; }
+    .st-key-game [data-testid="stNumberInputContainer"] { height: 46px; }
+    .st-key-game input { font-size: max(1rem, 16px); }
+    .st-key-game [data-testid="stNumberInput"] button { min-width: 44px; }
+}
+</style>
+""")
+
 st.title("🎯 Linear Model Coefficient Challenge")
-st.markdown("### Can you manually find the right coefficients?")
 
 # Metrics row
-col1, col2 = st.columns(2)
+col1, col2 = st.columns(2, wrap=False)
 
 with col1:
     st.metric("Level", st.session_state.level)
 
 threshold = st.session_state.r2_threshold
-st.info(f"🎯 **Goal:** Achieve R² ≥ {threshold} to advance to the next level")
+st.info(f"Use **−** or **+** to reach **R² ≥ {threshold}**.")
 equation_display = st.empty()
 
 # Create two columns for plot and controls
-plot_col, control_col = st.columns([2, 1])
+with st.container(key="game"):
+    plot_col, control_col = st.columns([2, 1])
 
 with control_col:
-    st.markdown("### Adjust Coefficients")
-
     # Each level gets fresh widget keys, so its inputs start at zero.
     coefficients = []
     for i in range(st.session_state.num_coefficients):
@@ -219,7 +235,7 @@ for i, coef_val in enumerate(coefficients[:-1]):
     equation_parts.append(f"{sign}{coef_val:.3f}x_{i + 1}")
 equation_parts.append(f"{intercept:+.3f}")
 equation = "y = " + "".join(equation_parts)
-equation_display.markdown(f"### Model: `{equation}`")
+equation_display.markdown(f"**Model** `{equation}`")
 
 with plot_col:
     fig = create_plot(st.session_state.data_y, y_pred)
