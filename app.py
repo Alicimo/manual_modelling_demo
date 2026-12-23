@@ -162,9 +162,21 @@ if st.session_state.init_level:
 
     st.session_state.init_level = False
 
-# Streamlit stacks columns at 640px. Keep the controls above the plot on phones.
+# Keep the game playable in normal document order even without the desktop grid.
 st.html("""
 <style>
+.st-key-scores {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+@media (min-width: 641px) {
+    .st-key-game {
+        display: grid;
+        grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+        align-items: start;
+    }
+    .st-key-game > :last-child { order: -1; }
+}
 @media (max-width: 640px) {
     [data-testid="stMainBlockContainer"] { padding-top: 4rem; }
     [data-testid="stMain"] h1 {
@@ -173,7 +185,6 @@ st.html("""
         padding-block: 0 0.6rem;
         text-wrap: balance;
     }
-    .st-key-game [data-testid="stColumn"]:last-child { order: -1; }
     .st-key-game [data-testid="stNumberInputContainer"] { height: 46px; }
     .st-key-game input { font-size: max(1rem, 16px); }
     .st-key-game [data-testid="stNumberInput"] button { min-width: 44px; }
@@ -183,21 +194,19 @@ st.html("""
 
 st.title("🎯 Linear Model Coefficient Challenge")
 
-# Metrics row
-col1, col2 = st.columns(2, wrap=False)
-
-with col1:
+with st.container(key="scores"):
     st.metric("Level", st.session_state.level)
+    score_display = st.empty()
 
 threshold = st.session_state.r2_threshold
 st.info(f"Use **−** or **+** to reach **R² ≥ {threshold}**.")
 equation_display = st.empty()
 
-# Create two columns for plot and controls
 with st.container(key="game"):
-    plot_col, control_col = st.columns([2, 1])
+    controls = st.container()
+    plot = st.empty()
 
-with control_col:
+with controls:
     # Each level gets fresh widget keys, so its inputs start at zero.
     coefficients = []
     for i in range(st.session_state.num_coefficients):
@@ -227,7 +236,7 @@ with control_col:
 # Score and plot the same predictions from the current inputs.
 y_pred = make_predictions(st.session_state.data_X, coefficients)
 st.session_state.current_r2 = calculate_r2(st.session_state.data_y, y_pred)
-col2.metric("R² Score", format_r2(st.session_state.current_r2, threshold))
+score_display.metric("R² Score", format_r2(st.session_state.current_r2, threshold))
 
 equation_parts = []
 for i, coef_val in enumerate(coefficients[:-1]):
@@ -237,9 +246,8 @@ equation_parts.append(f"{intercept:+.3f}")
 equation = "y = " + "".join(equation_parts)
 equation_display.markdown(f"**Model** `{equation}`")
 
-with plot_col:
-    fig = create_plot(st.session_state.data_y, y_pred)
-    st.plotly_chart(fig, width="stretch")
+fig = create_plot(st.session_state.data_y, y_pred)
+plot.plotly_chart(fig, width="stretch")
 
 
 def level_complete():

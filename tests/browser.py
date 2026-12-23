@@ -67,7 +67,14 @@ def play(page, url):
     # Check a fresh game on a small phone before any tap can auto-scroll the page.
     page.set_viewport_size({"width": 375, "height": 548})
     page.reload()
+    # Simulate the missing rows seen with a content blocker on iOS.
+    page.add_style_tag(
+        content=".stHorizontalBlock, .stColumn { display: none !important }"
+    )
     expect(predictions).to_have_count(20, timeout=120_000)
+    expect(chart).to_be_visible()
+    expect(level).to_be_visible()
+    expect(score).to_be_visible()
     expect(level).to_have_text("1")
     expect(fields).to_have_count(2)
     for field in fields.all():
