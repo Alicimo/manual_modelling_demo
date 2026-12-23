@@ -4,7 +4,7 @@ Fit a linear model by hand, starting with one coefficient and adding another eac
 
 [**Play in your browser**](https://alicimo.github.io/manual_modelling_demo/)
 
-The first visit downloads about 41 MB for Python, Streamlit and the plotting libraries. The game runs in your tab using [stlite](https://stlite.net/browser/) and Pyodide. Refreshing the page starts a new game.
+The first visit downloads about 31 MB for Python, Streamlit and Altair. The game runs in your tab using [stlite](https://stlite.net/browser/) and Pyodide. Refreshing the page starts a new game.
 
 ![Adjusting coefficients and the intercept moves blue predictions toward green targets. Reaching R² ≥ 0.95 unlocks the next level.](docs/gameplay.gif)
 
@@ -47,7 +47,7 @@ cp index.html app.py build/manual_modelling_demo/
 uv run --locked python -m http.server --bind 127.0.0.1 --directory build 8000
 ```
 
-Open <http://127.0.0.1:8000/manual_modelling_demo/>. The browser needs internet access to load stlite and its dependencies. Both versions use the same `app.py`. The browser uses stlite’s Streamlit and NumPy versions, with Plotly pinned in `index.html`.
+Open <http://127.0.0.1:8000/manual_modelling_demo/>. The browser needs internet access to load stlite and its dependencies. Both versions use the same `app.py`. The browser uses the versions of Streamlit, NumPy, pandas and Altair provided by stlite.
 
 After staging the files, run the Chromium test. It starts its own temporary server.
 

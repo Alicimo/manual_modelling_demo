@@ -1,5 +1,6 @@
+import altair as alt
 import numpy as np
-import plotly.graph_objects as go
+import pandas as pd
 import streamlit as st
 
 # Page configuration
@@ -90,74 +91,35 @@ def format_equation(coefficients, *, compact=False):
     return "y = " + "".join(terms) + f"{coefficients[-1]:+.3f}"
 
 
-def create_plot(y_true, y_pred):
-    """Create interactive plot using Plotly"""
-    x_values = np.arange(len(y_true))
-
-    # Create figure
-    fig = go.Figure()
-
-    # Add true data points
-    fig.add_trace(
-        go.Scatter(
-            x=x_values,
-            y=y_true,
-            mode="markers",
-            name="True Data",
-            marker={
-                "size": 10,
-                "color": "rgba(86, 171, 47, 0.8)",
-                "line": {"width": 1, "color": "white"},
-            },
+def create_plot(y_true, y_pred, *, compact=False):
+    """Connect each target to its prediction on a shared vertical scale."""
+    points = pd.DataFrame(
+        {"Index": range(len(y_true)), "Target": y_true, "Prediction": y_pred}
+    )
+    base = alt.Chart(points).encode(
+        x=alt.X(
+            "Index:O",
+            title=None if compact else "Data point index",
+            axis=alt.Axis(labelAngle=0, labelOverlap=True),
         )
     )
-
-    # Add predicted points
-    fig.add_trace(
-        go.Scatter(
-            x=x_values,
-            y=y_pred,
-            mode="markers",
-            name="Predictions",
-            marker={
-                "size": 8,
-                "color": "rgba(102, 126, 234, 0.6)",
-                "line": {"width": 1, "color": "white"},
-            },
-        )
+    title = None if compact else "Y"
+    target = alt.Y("Target:Q", title=title)
+    errors = base.mark_rule(color="#E67575", strokeWidth=2).encode(
+        y=target, y2="Prediction:Q"
     )
-
-    # Add error lines as single multi-line trace
-    error_x = []
-    error_y = []
-    for i in range(len(x_values)):
-        error_x.extend([x_values[i], x_values[i], None])
-        error_y.extend([y_true[i], y_pred[i], None])
-
-    fig.add_trace(
-        go.Scatter(
-            x=error_x,
-            y=error_y,
-            mode="lines",
-            name="Error Lines",
-            line={"color": "rgba(255, 0, 0, 0.3)", "width": 2},
-            showlegend=False,
-        )
+    targets = base.mark_circle(
+        color="#429331", size=100 if compact else 136, opacity=1
+    ).encode(y=target)
+    predictions = base.mark_square(
+        color="#4867DF", size=56 if compact else 96, opacity=1
+    ).encode(y=alt.Y("Prediction:Q", title=title))
+    return (
+        alt.layer(errors, targets, predictions)
+        .properties(height=224 if compact else 400)
+        .configure_axis(labelFontSize=11 if compact else 13)
+        .configure_view(stroke=None)
     )
-
-    # Update layout
-    fig.update_layout(
-        title="Model Fitting Visualization",
-        xaxis_title="Data Point Index",
-        yaxis_title="Y",
-        height=500,
-        showlegend=True,
-        hovermode="closest",
-        template="plotly_white",
-        legend={"yanchor": "top", "y": 0.99, "xanchor": "right", "x": 0.99},
-    )
-
-    return fig
 
 
 # Initialize level if needed
@@ -179,6 +141,7 @@ st.html("""
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
 }
+.fit-key { display: flex; gap: 1.5rem; font-weight: 500; }
 @media (min-width: 641px) {
     div:has(> .st-key-mobile), div:has(> .st-key-help) { display: none; }
     .st-key-game {
@@ -204,6 +167,7 @@ st.html("""
     .fit-score { padding-block: 4px 8px; border-bottom: 1px solid #8885; }
     .fit-score strong { font-variant-numeric: tabular-nums; }
     .fit-key { justify-content: center; gap: 1rem; font-size: 0.8rem; margin-top: 6px; }
+    .st-key-mobile [data-testid="stElementToolbar"] { display: none; }
     .fit-equation { font: 0.85rem/1.5 monospace; text-align: center; overflow-wrap: anywhere; }
     .st-key-game .stNumberInput {
         display: grid;
@@ -236,6 +200,13 @@ st.html("""
 </style>
 """)
 
+legend = """
+<div class="fit-key">
+    <span><b style="color:#429331">●</b> Target</span>
+    <span><b style="color:#4867DF">■</b> Prediction</span>
+    <span><b style="color:#E67575">│</b> Error</span>
+</div>
+"""
 threshold = st.session_state.r2_threshold
 with st.container(key="desktop"):
     st.title("🎯 Linear Model Coefficient Challenge")
@@ -252,7 +223,9 @@ with st.container(key="mobile"):
 
 with st.container(key="game"):
     controls = st.container()
-    plot = st.empty()
+    with st.container():
+        st.html(legend)
+        plot = st.empty()
 
 with controls:
     # Each level gets fresh widget keys, so its inputs start at zero.
@@ -289,8 +262,7 @@ score_display.metric("R² Score", score)
 
 equation_display.markdown(f"**Model** `{format_equation(coefficients)}`")
 
-fig = create_plot(st.session_state.data_y, y_pred)
-plot.plotly_chart(fig, width="stretch")
+plot.altair_chart(create_plot(st.session_state.data_y, y_pred), width="stretch")
 
 mobile_header.html(f"""
 <div class="fit-row">
@@ -300,26 +272,10 @@ mobile_header.html(f"""
 <div class="fit-row fit-score">
     <strong aria-live="polite">R² {score}</strong><span>Goal ≥ {threshold}</span>
 </div>
-<div class="fit-row fit-key">
-    <span><b style="color:#56ab2f">●</b> Target</span>
-    <span><b style="color:#667eea">■</b> Prediction</span>
-    <span><b style="color:#df6565">│</b> Error</span>
-</div>
+{legend}
 """)
-# Reuse the same traces with compact axes and leave vertical swipes to the page.
-fig.update_layout(
-    height=224,
-    title_text=None,
-    xaxis_title_text=None,
-    yaxis_title_text=None,
-    margin={"l": 4, "r": 8, "t": 6, "b": 4},
-    showlegend=False,
-)
-fig.update_traces(marker_symbol="square", selector={"name": "Predictions"})
-mobile_plot.plotly_chart(
-    fig,
-    width="stretch",
-    config={"staticPlot": True, "displayModeBar": False},
+mobile_plot.altair_chart(
+    create_plot(st.session_state.data_y, y_pred, compact=True), width="stretch"
 )
 compact_equation = format_equation(coefficients, compact=True)
 mobile_equation.html(f'<div class="fit-equation">{compact_equation}</div>')
@@ -368,7 +324,7 @@ with st.container(key="instructions"):
 1. **Adjust the number inputs** to change the coefficient values
 2. **Watch the plot update** in real-time as you modify the coefficients
 3. **Green dots** represent the true data points
-4. **Blue dots** show your model's predictions
+4. **Blue squares** show your model's predictions
 5. **Red lines** indicate the error between true and predicted values
 6. **Achieve R² ≥ {threshold}** to progress to the next level with more coefficients!
 

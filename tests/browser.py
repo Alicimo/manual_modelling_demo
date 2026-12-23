@@ -22,9 +22,10 @@ def check_phone(page, level):
     mobile = page.locator(".st-key-mobile")
     expect(mobile.get_by_text(f"Level {level}", exact=True)).to_be_in_viewport()
     expect(mobile.locator(".fit-score")).to_be_in_viewport(ratio=1)
-    chart = mobile.locator(".js-plotly-plot")
+    chart = mobile.get_by_test_id("stVegaLiteChart")
     expect(chart).to_be_in_viewport(ratio=1)
-    expect(chart.locator(".modebar")).to_have_count(0)
+    expect(chart.locator('[aria-roledescription="square"]')).to_have_count(20)
+    expect(chart.get_by_test_id("stElementToolbar")).not_to_be_visible()
     fields = page.get_by_role("spinbutton")
     expect(fields).to_have_count(level + 1)
     assert chart.bounding_box()["y"] < fields.first.bounding_box()["y"]
@@ -48,10 +49,13 @@ def play(page, url):
 
     start = perf_counter()
     page.goto(url)
-    chart = page.locator(".js-plotly-plot:visible")
-    predictions = chart.locator(".scatterlayer .trace").nth(1).locator(".point")
+    chart = page.get_by_test_id("stVegaLiteChart").filter(visible=True)
+    predictions = chart.locator('[aria-roledescription="square"]')
     expect(predictions).to_have_count(20, timeout=120_000)
     elapsed = perf_counter() - start
+    expect(chart.locator('[aria-roledescription="circle"]')).to_have_count(20)
+    expect(chart.locator('[aria-roledescription="rule mark"]')).to_have_count(20)
+    assert not any("plotly" in req.url.lower() for req in downloads)
     size = sum(req.sizes()["responseBodySize"] for req in downloads)
     print(f"First chart in {elapsed:.1f}s, {size / 1e6:.1f} MB of response bodies")
 
@@ -111,7 +115,7 @@ def play(page, url):
     page.wait_for_function(
         """() => {
             const points = document.querySelectorAll(
-                '.st-key-mobile .scatterlayer .trace:nth-child(2) .point'
+                '.st-key-mobile [aria-roledescription="square"]'
             );
             return new Set([...points].map(p => p.getBoundingClientRect().y)).size > 1;
         }"""
