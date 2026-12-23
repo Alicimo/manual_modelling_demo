@@ -80,6 +80,16 @@ def make_predictions(X, coefficients):
     return X @ coefficients[:-1] + coefficients[-1]
 
 
+def format_equation(coefficients, *, compact=False):
+    subscripts = str.maketrans("0123456789", "₀₁₂₃₄₅₆₇₈₉")
+    terms = []
+    for i, value in enumerate(coefficients[:-1], start=1):
+        index = str(i).translate(subscripts) if compact else f"_{i}"
+        sign = "+" if i > 1 and value >= 0 else ""
+        terms.append(f"{sign}{value:.3f}x{index}")
+    return "y = " + "".join(terms) + f"{coefficients[-1]:+.3f}"
+
+
 def create_plot(y_true, y_pred):
     """Create interactive plot using Plotly"""
     x_values = np.arange(len(y_true))
@@ -162,7 +172,7 @@ if st.session_state.init_level:
 
     st.session_state.init_level = False
 
-# Keep the game playable in normal document order even without the desktop grid.
+# Use the same input widgets at every width, including after device rotation.
 st.html("""
 <style>
 .st-key-scores {
@@ -170,6 +180,7 @@ st.html("""
     grid-template-columns: repeat(2, minmax(0, 1fr));
 }
 @media (min-width: 641px) {
+    div:has(> .st-key-mobile), div:has(> .st-key-help) { display: none; }
     .st-key-game {
         display: grid;
         grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
@@ -178,29 +189,66 @@ st.html("""
     .st-key-game > :last-child { order: -1; }
 }
 @media (max-width: 640px) {
-    [data-testid="stMainBlockContainer"] { padding-top: 4rem; }
-    [data-testid="stMain"] h1 {
-        font-size: 1.6rem;
-        line-height: 1.2;
-        padding-block: 0 0.6rem;
-        text-wrap: balance;
+    [data-testid="stHeader"], div:has(> .st-key-desktop),
+    div:has(> .st-key-instructions), .st-key-game > :last-child { display: none; }
+    [data-testid="stMainBlockContainer"] { padding-block: 0.75rem 2rem; }
+    [data-testid="stMainBlockContainer"] .stVerticalBlock { gap: 0.4rem; }
+    .fit-row {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 0.25rem;
+        font-size: 0.875rem;
     }
-    .st-key-game [data-testid="stNumberInputContainer"] { height: 46px; }
-    .st-key-game input { font-size: max(1rem, 16px); }
-    .st-key-game [data-testid="stNumberInput"] button { min-width: 44px; }
+    .fit-row strong { font-size: clamp(1rem, 5vw, 1.25rem); }
+    .fit-score { padding-block: 4px 8px; border-bottom: 1px solid #8885; }
+    .fit-score strong { font-variant-numeric: tabular-nums; }
+    .fit-key { justify-content: center; gap: 1rem; font-size: 0.8rem; margin-top: 6px; }
+    .fit-equation { font: 0.85rem/1.5 monospace; text-align: center; overflow-wrap: anywhere; }
+    .st-key-game .stNumberInput {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) max(10.5rem, 53%);
+        align-items: center;
+        gap: 4px;
+    }
+    .st-key-game .stNumberInput label { margin: 0; padding: 0; }
+    .st-key-game [data-testid="stNumberInputContainer"] {
+        height: 46px;
+        display: grid;
+        grid-template-columns: 44px minmax(0, 1fr) 44px;
+    }
+    .st-key-game [data-testid="stNumberInputContainer"] > div:has(button) { display: contents; }
+    .st-key-game [data-testid="stNumberInputStepDown"] { order: -1; }
+    .st-key-game input {
+        height: 44px;
+        text-align: center;
+        padding: 0;
+        font-size: max(1rem, 16px);
+    }
+    .st-key-game .stNumberInput button { width: 44px; height: 44px; }
+    .st-key-help summary { min-height: 44px; }
+}
+@media (max-width: 640px) and (max-height: 590px) {
+    [data-testid="stMainBlockContainer"] { padding-top: 6px; }
+    [data-testid="stMainBlockContainer"] .stVerticalBlock { gap: 2px; }
+    .fit-score { padding-block: 1px 3px; }
 }
 </style>
 """)
 
-st.title("🎯 Linear Model Coefficient Challenge")
-
-with st.container(key="scores"):
-    st.metric("Level", st.session_state.level)
-    score_display = st.empty()
-
 threshold = st.session_state.r2_threshold
-st.info(f"Use **−** or **+** to reach **R² ≥ {threshold}**.")
-equation_display = st.empty()
+with st.container(key="desktop"):
+    st.title("🎯 Linear Model Coefficient Challenge")
+    with st.container(key="scores"):
+        st.metric("Level", st.session_state.level)
+        score_display = st.empty()
+    st.info(f"Use **−** or **+** to reach **R² ≥ {threshold}**.")
+    equation_display = st.empty()
+
+with st.container(key="mobile"):
+    mobile_header = st.empty()
+    mobile_plot = st.empty()
+    mobile_equation = st.empty()
 
 with st.container(key="game"):
     controls = st.container()
@@ -236,18 +284,45 @@ with controls:
 # Score and plot the same predictions from the current inputs.
 y_pred = make_predictions(st.session_state.data_X, coefficients)
 st.session_state.current_r2 = calculate_r2(st.session_state.data_y, y_pred)
-score_display.metric("R² Score", format_r2(st.session_state.current_r2, threshold))
+score = format_r2(st.session_state.current_r2, threshold)
+score_display.metric("R² Score", score)
 
-equation_parts = []
-for i, coef_val in enumerate(coefficients[:-1]):
-    sign = "+" if i > 0 and coef_val >= 0 else ""
-    equation_parts.append(f"{sign}{coef_val:.3f}x_{i + 1}")
-equation_parts.append(f"{intercept:+.3f}")
-equation = "y = " + "".join(equation_parts)
-equation_display.markdown(f"**Model** `{equation}`")
+equation_display.markdown(f"**Model** `{format_equation(coefficients)}`")
 
 fig = create_plot(st.session_state.data_y, y_pred)
 plot.plotly_chart(fig, width="stretch")
+
+mobile_header.html(f"""
+<div class="fit-row">
+    <strong role="heading" aria-level="1">🎯 Coefficient Challenge</strong>
+    <b>Level {st.session_state.level}</b>
+</div>
+<div class="fit-row fit-score">
+    <strong aria-live="polite">R² {score}</strong><span>Goal ≥ {threshold}</span>
+</div>
+<div class="fit-row fit-key">
+    <span><b style="color:#56ab2f">●</b> Target</span>
+    <span><b style="color:#667eea">■</b> Prediction</span>
+    <span><b style="color:#df6565">│</b> Error</span>
+</div>
+""")
+# Reuse the same traces with compact axes and leave vertical swipes to the page.
+fig.update_layout(
+    height=224,
+    title_text=None,
+    xaxis_title_text=None,
+    yaxis_title_text=None,
+    margin={"l": 4, "r": 8, "t": 6, "b": 4},
+    showlegend=False,
+)
+fig.update_traces(marker_symbol="square", selector={"name": "Predictions"})
+mobile_plot.plotly_chart(
+    fig,
+    width="stretch",
+    config={"staticPlot": True, "displayModeBar": False},
+)
+compact_equation = format_equation(coefficients, compact=True)
+mobile_equation.html(f'<div class="fit-equation">{compact_equation}</div>')
 
 
 def level_complete():
@@ -279,8 +354,16 @@ if level_complete():
 
 
 # Footer with instructions
-st.markdown("---")
-st.markdown(f"""
+with st.container(key="help"), st.expander("How to play"):
+    st.markdown(
+        "Tap **−** or **+**, or type a value. Bring the blue squares closer "
+        "to the green dots to shorten the red error lines. "
+        f"Reach **R² ≥ {threshold}** to add another coefficient."
+    )
+
+with st.container(key="instructions"):
+    st.markdown("---")
+    st.markdown(f"""
 ### 📖 How to Play:
 1. **Adjust the number inputs** to change the coefficient values
 2. **Watch the plot update** in real-time as you modify the coefficients

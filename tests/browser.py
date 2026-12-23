@@ -8,7 +8,7 @@ from time import perf_counter
 from playwright.sync_api import expect, sync_playwright
 
 
-def seed_first_level(route):
+def seed_levels(route):
     # Seed only the test response. The published app keeps its random levels.
     response = route.fetch()
     assert response.ok
@@ -16,6 +16,24 @@ def seed_first_level(route):
         response=response,
         body="import numpy as np\nnp.random.seed(0)\n" + response.text(),
     )
+
+
+def check_phone(page, level):
+    mobile = page.locator(".st-key-mobile")
+    expect(mobile.get_by_text(f"Level {level}", exact=True)).to_be_in_viewport()
+    expect(mobile.locator(".fit-score")).to_be_in_viewport(ratio=1)
+    chart = mobile.locator(".js-plotly-plot")
+    expect(chart).to_be_in_viewport(ratio=1)
+    expect(chart.locator(".modebar")).to_have_count(0)
+    fields = page.get_by_role("spinbutton")
+    expect(fields).to_have_count(level + 1)
+    assert chart.bounding_box()["y"] < fields.first.bounding_box()["y"]
+    for field in fields.all():
+        expect(field).to_be_in_viewport(ratio=1)
+    for button in page.locator(".stNumberInput button").all():
+        expect(button).to_be_in_viewport(ratio=1)
+        box = button.bounding_box()
+        assert min(box["width"], box["height"]) >= 44, box
 
 
 def play(page, url):
@@ -26,11 +44,11 @@ def play(page, url):
     page.on("pageerror", lambda error: errors.append(str(error)))
     page.on("requestfailed", lambda req: print(req.failure, req.url))
     page.context.on("requestfinished", lambda req: downloads.append(req))
-    page.context.route(url + "app.py", seed_first_level, times=1)
+    page.context.route(url + "app.py", seed_levels, times=1)
 
     start = perf_counter()
     page.goto(url)
-    chart = page.locator(".js-plotly-plot")
+    chart = page.locator(".js-plotly-plot:visible")
     predictions = chart.locator(".scatterlayer .trace").nth(1).locator(".point")
     expect(predictions).to_have_count(20, timeout=120_000)
     elapsed = perf_counter() - start
@@ -64,25 +82,44 @@ def play(page, url):
         expect(field).to_have_value("0.000")
     expect(page.get_by_role("dialog")).to_have_count(0)
 
-    # Check a fresh game on a small phone before any tap can auto-scroll the page.
+    # Rotate into the mobile layout and reproduce the iOS content filter.
     page.set_viewport_size({"width": 375, "height": 548})
-    page.reload()
-    # Simulate the missing rows seen with a content blocker on iOS.
     page.add_style_tag(
         content=".stHorizontalBlock, .stColumn { display: none !important }"
     )
+    check_phone(page, 2)
+
+    # The test response resets the seed before each new level.
+    equation = page.locator(".fit-equation")
+    for i, value in [(2, "0.411"), (1, "0.400"), (0, "1.764")]:
+        fields.nth(i).fill(value)
+        fields.nth(i).press("Enter")
+        expect(equation).to_contain_text(value)
+    next_level.tap()
+    expect(page.get_by_role("dialog")).to_have_count(0)
+    check_phone(page, 3)
+
+    # Start with the unmodified app on a small phone.
+    page.reload()
     expect(predictions).to_have_count(20, timeout=120_000)
-    expect(chart).to_be_visible()
-    expect(level).to_be_visible()
-    expect(score).to_be_visible()
-    expect(level).to_have_text("1")
-    expect(fields).to_have_count(2)
-    for field in fields.all():
-        expect(field).to_be_in_viewport(ratio=1)
+    check_phone(page, 1)
     increment = page.get_by_role("button", name="Increment", exact=True).first
-    expect(increment).to_be_in_viewport(ratio=1)
     increment.tap()
-    expect(page.get_by_text("y = 0.100x_1+0.000")).to_be_visible()
+    expect(equation).to_have_text("y = 0.100x₁+0.000")
+    # Autoranging can leave an extreme point fixed. A nonzero slope must
+    # spread the previously flat predictions across multiple y positions.
+    page.wait_for_function(
+        """() => {
+            const points = document.querySelectorAll(
+                '.st-key-mobile .scatterlayer .trace:nth-child(2) .point'
+            );
+            return new Set([...points].map(p => p.getBoundingClientRect().y)).size > 1;
+        }"""
+    )
+    help_text = page.get_by_text("Tap − or +", exact=False)
+    expect(help_text).not_to_be_visible()
+    page.get_by_text("How to play", exact=True).tap()
+    expect(help_text).to_be_visible()
     expect(page.get_by_test_id("stException")).to_have_count(0)
     assert not sockets, sockets
     assert not errors, errors
